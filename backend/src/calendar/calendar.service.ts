@@ -64,9 +64,9 @@ export class CalendarService {
     if (!department) return this.organizationPolicy(org);
     if (!department.policy) {
       const policy = await this.prisma.departmentPolicy.create({ data: { departmentId } });
-      return { ...policy, timezone: org.timezone };
+      return { ...policy, departmentName: department.name, timezone: org.timezone };
     }
-    return { ...department.policy, attendanceReminderMinutes: org.attendanceReminderMinutes, timezone: org.timezone };
+    return { ...department.policy, departmentName: department.name, attendanceReminderMinutes: org.attendanceReminderMinutes, timezone: org.timezone };
   }
 
   async getEmployeePolicy(employeeId: string) {
@@ -80,6 +80,26 @@ export class CalendarService {
 
   private workingForWeekday(day: Date, policy: any) {
     const weekday = day.getUTCDay();
+    const departmentName = String(policy.departmentName ?? "").trim().toLowerCase().replace(/\s+/g, "");
+
+    // Namandarshan: Monday-Friday are working. The weekend rotation is
+    // based on Monday-start calendar weeks: week 1 Saturday off, week 2
+    // Sunday off, week 3 Saturday off, week 4 Sunday off, and so on.
+    if (departmentName === "namandarshan") {
+      const firstDayOfMonth = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
+      const mondayOffset = (firstDayOfMonth.getUTCDay() + 6) % 7;
+      const weekOfMonth = Math.floor((day.getUTCDate() - 1 + mondayOffset) / 7) + 1;
+      if (weekday === 6) return weekOfMonth % 2 === 0;
+      if (weekday === 0) return weekOfMonth % 2 === 1;
+      return true;
+    }
+
+    // Webisdom: 1st, 3rd and 5th Saturdays working; 2nd and 4th off.
+    if (departmentName === "webisdom" && weekday === 6) {
+      const occurrence = this.saturdayOccurrence(day);
+      return occurrence === 1 || occurrence === 3 || occurrence === 5;
+    }
+
     if (weekday === 0) return Boolean(policy.sundayWorking);
     if (weekday === 1) return Boolean(policy.mondayWorking);
     if (weekday === 2) return Boolean(policy.tuesdayWorking);

@@ -1,3 +1,4 @@
+
 import { Controller, Get, Query, Res } from "@nestjs/common";
 import { Response } from "express";
 import { buildXlsx } from "./xlsx.util";
@@ -77,6 +78,52 @@ export class ReportsController {
   @Get("group-compliance")
   groupCompliance() {
     return this.reportsService.groupComplianceReport();
+  }
+
+  // Attendance Excel Download
+  @Get("attendance.xlsx")
+  async attendanceXlsx(
+    @Query("month") month: string,
+    @Query("year") year: string,
+    @Res() res: Response,
+  ) {
+    const now = new Date();
+    const targetMonth = Number(month) || now.getMonth() + 1;
+    const targetYear = Number(year) || now.getFullYear();
+    const rows = await this.reportsService.attendanceReport(targetMonth, targetYear);
+    const sheetRows = [
+      [
+        "Employee Code", "Employee", "Department", "Working Days", "Present",
+        "WFH", "Paid Leave", "Unpaid Leave", "Half Day", "Absent", "Late",
+        "Working Hours", "Payable Days", "Attendance %",
+      ],
+      ...rows.map((r: any) => [
+        r.employee.employeeCode,
+        `${r.employee.firstName} ${r.employee.lastName}`,
+        r.employee.department ?? "",
+        r.workingDays,
+        r.present,
+        r.wfh,
+        r.paidLeave,
+        r.unpaidLeave,
+        r.halfDay,
+        r.absent,
+        r.late,
+        Number(r.workingHours.toFixed(2)),
+        r.payableDays,
+        r.attendanceRate,
+      ]),
+    ];
+    const buffer = buildXlsx([{ name: "Attendance", rows: sheetRows }]);
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="hrms-attendance-${targetYear}-${String(targetMonth).padStart(2, "0")}.xlsx"`,
+    );
+    res.send(buffer);
   }
 
   @Get("month-end.xlsx")
