@@ -1,6 +1,6 @@
 'use client';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'https://hrms.skalewithai.com/api/v1';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000/api/v1';
 
 function getTokens() {
   if (typeof window === 'undefined') return { accessToken: null, refreshToken: null };
