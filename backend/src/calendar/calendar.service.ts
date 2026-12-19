@@ -9,6 +9,14 @@ import { PrismaService } from "../prisma/prisma.service";
 import { CalendarSettingsDto, HolidayDto } from "./dto/calendar.dto";
 import { SaturdayWorkPattern } from "@prisma/client";
 
+// Anyone whose login email is on this domain works Monday to Saturday,
+// whichever department they are assigned to (or if they have none).
+const MONDAY_TO_SATURDAY_EMAIL_DOMAIN = "@namandarshan.com";
+
+// First date the email rule applies to (YYYY-MM-DD). Earlier dates keep the
+// department/organization calendar so past attendance and pay do not change.
+const MONDAY_TO_SATURDAY_FROM = "2026-12-19";
+
 @Injectable()
 export class CalendarService {
   constructor(private prisma: PrismaService) {}
@@ -115,21 +123,52 @@ export class CalendarService {
     };
   }
 
+  worksMondayToSaturday(email?: string | null) {
+    return String(email ?? "")
+      .trim()
+      .toLowerCase()
+      .endsWith(MONDAY_TO_SATURDAY_EMAIL_DOMAIN);
+  }
+
+  /** Whether the email rule decides the working day for this person and date. */
+  mondayToSaturdayApplies(email: string | null | undefined, dateKey: string) {
+    return (
+      this.worksMondayToSaturday(email) && dateKey >= MONDAY_TO_SATURDAY_FROM
+    );
+  }
+
+  /** Flags the policy; workingForWeekday applies the rule from its start date. */
+  private withMondayToSaturday<T extends object>(policy: T) {
+    return { ...policy, mondayToSaturday: true };
+  }
+
   async getEmployeePolicy(employeeId: string) {
     const employee = await this.prisma.employee.findUnique({
       where: { id: employeeId },
-      select: { departmentId: true },
+      select: { departmentId: true, user: { select: { email: true } } },
     });
 
     if (!employee) {
       throw new NotFoundException("Employee not found");
     }
 
-    return this.getDepartmentPolicy(employee.departmentId);
+    const policy = await this.getDepartmentPolicy(employee.departmentId);
+
+    return this.worksMondayToSaturday(employee.user?.email)
+      ? this.withMondayToSaturday(policy)
+      : policy;
   }
 
   private workingForWeekday(day: Date, policy: any) {
     const weekday = day.getUTCDay();
+
+    // Email-domain rule; takes priority over every department rule below.
+    if (
+      policy.mondayToSaturday &&
+      this.dateKey(day) >= MONDAY_TO_SATURDAY_FROM
+    ) {
+      return weekday !== 0;
+    }
 
     const departmentName = String(
       policy.departmentName ?? "",
@@ -303,10 +342,14 @@ export class CalendarService {
       throw new NotFoundException("Employee not found");
     }
 
-    const policy = await this.getEmployeePolicy(employeeId);
+    const policy: any = await this.getEmployeePolicy(employeeId);
 
     return {
       ...policy,
+      // Show the pattern the employee actually follows on the Calendar page.
+      ...(policy.mondayToSaturday
+        ? { saturdayWorkPattern: SaturdayWorkPattern.ALL_SATURDAYS_WORKING }
+        : {}),
       employeeDepartmentId: employee.department?.id ?? null,
       employeeDepartmentName: employee.department?.name ?? null,
       calendarScope: employee.department
@@ -545,6 +588,21 @@ export class CalendarService {
       ? await this.getDepartmentPolicy(departmentId)
       : this.organizationPolicy(await this.getOrganization());
 
+    return this.summaryForPolicy(month, year, policy);
+  }
+
+  /** Month calendar for employees covered by the email-domain rule. */
+  async mondayToSaturdaySummary(month: number, year: number) {
+    const org = await this.getOrganization();
+
+    return this.summaryForPolicy(
+      month,
+      year,
+      this.withMondayToSaturday(this.organizationPolicy(org)),
+    );
+  }
+
+  private async summaryForPolicy(month: number, year: number, policy: any) {
     const org = await this.getOrganization();
 
     const holidays = await this.prisma.holiday.findMany({
@@ -612,19 +670,10 @@ export class CalendarService {
     month: number,
     year: number,
   ) {
-    const employee = await this.prisma.employee.findUnique({
-      where: { id: employeeId },
-      select: { departmentId: true },
-    });
-
-    if (!employee) {
-      throw new NotFoundException("Employee not found");
-    }
-
-    return this.workingDaySummary(
+    return this.summaryForPolicy(
       month,
       year,
-      employee.departmentId ?? undefined,
+      await this.getEmployeePolicy(employeeId),
     );
   }
 }

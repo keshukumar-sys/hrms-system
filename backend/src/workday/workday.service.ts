@@ -65,6 +65,17 @@ export class WorkdayService {
         data: { attendanceStatus: defaultStatus, dprStatus: "APPROVED" },
       });
     }
+    // The row was created as a weekly off before this day became a working day.
+    if (
+      calendar.working &&
+      !workDay.checkInAt &&
+      workDay.attendanceStatus === AttendanceStatus.WEEKEND
+    ) {
+      return this.prisma.workDay.update({
+        where: { id: workDay.id },
+        data: { attendanceStatus: defaultStatus, dprStatus: "DRAFT" },
+      });
+    }
     return workDay;
   }
 

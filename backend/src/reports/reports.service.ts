@@ -172,6 +172,8 @@ export class ReportsService {
 
   async attendanceReport(month: number, year: number) {
     const calendar = await this.calendarService.workingDaySummary(month, year);
+    const mondayToSaturdayCalendar =
+      await this.calendarService.mondayToSaturdaySummary(month, year);
     const start = new Date(Date.UTC(year, month - 1, 1));
     const end = new Date(Date.UTC(year, month, 1));
     const employees = await this.prisma.employee.findMany({
@@ -180,6 +182,7 @@ export class ReportsService {
         department: true,
         designation: true,
         manager: { select: { firstName: true, lastName: true } },
+        user: { select: { email: true } },
       },
       orderBy: { firstName: "asc" },
     });
@@ -222,7 +225,13 @@ export class ReportsService {
     };
 
     return employees.map((employee) => {
-      const activeDays = calendar.days.filter((d: any) =>
+      const mondayToSaturday = this.calendarService.worksMondayToSaturday(
+        employee.user?.email,
+      );
+      const employeeCalendar = mondayToSaturday
+        ? mondayToSaturdayCalendar
+        : calendar;
+      const activeDays = employeeCalendar.days.filter((d: any) =>
         isActiveOn(employee, d.date),
       );
       const workingDays = activeDays.filter((d: any) => d.working);
@@ -246,7 +255,16 @@ export class ReportsService {
           continue;
         }
         const wd: any = byKey.get(`${employee.id}:${day.date}`);
-        if (!wd || wd.attendanceStatus === "ABSENT") counts.absent++;
+        // A leftover weekly-off row means no check-in, so it must not fall
+        // through to "present" now that the Saturday is a working day.
+        const staleWeeklyOff =
+          wd?.attendanceStatus === "WEEKEND" &&
+          this.calendarService.mondayToSaturdayApplies(
+            employee.user?.email,
+            day.date,
+          );
+        if (!wd || wd.attendanceStatus === "ABSENT" || staleWeeklyOff)
+          counts.absent++;
         else if (wd.attendanceStatus === "HALF_DAY") counts.halfDay++;
         else if (wd.attendanceStatus === "ON_LEAVE") {
           counts.leave++;
@@ -326,11 +344,18 @@ export class ReportsService {
 
   async dprComplianceReport(month: number, year: number) {
     const calendar = await this.calendarService.workingDaySummary(month, year);
+    const mondayToSaturdayCalendar =
+      await this.calendarService.mondayToSaturdaySummary(month, year);
     const start = new Date(Date.UTC(year, month - 1, 1));
     const end = new Date(Date.UTC(year, month, 1));
     const employees = await this.prisma.employee.findMany({
       where: { deletedAt: null },
-      select: { id: true, dateOfJoining: true, exitDate: true },
+      select: {
+        id: true,
+        dateOfJoining: true,
+        exitDate: true,
+        user: { select: { email: true } },
+      },
     });
     const workDays = await this.prisma.workDay.findMany({
       where: { date: { gte: start, lt: end } },
@@ -353,13 +378,23 @@ export class ReportsService {
         leaveDates.add(`${leave.employeeId}:${d.toISOString().slice(0, 10)}`);
       }
     }
-    const workingDateKeys = new Set(
-      calendar.days.filter((d: any) => d.working).map((d: any) => d.date),
+    const mondayToSaturdayIds = new Set(
+      employees
+        .filter((e) =>
+          this.calendarService.worksMondayToSaturday(e.user?.email),
+        )
+        .map((e) => e.id),
     );
+    const calendarFor = (employeeId: string) =>
+      mondayToSaturdayIds.has(employeeId) ? mondayToSaturdayCalendar : calendar;
+    const workingKeys = (c: typeof calendar) =>
+      new Set(c.days.filter((d: any) => d.working).map((d: any) => d.date));
+    const workingDateKeys = workingKeys(calendar);
+    const mondayToSaturdayDateKeys = workingKeys(mondayToSaturdayCalendar);
     const expected = employees.reduce(
       (sum, employee) =>
         sum +
-        calendar.days.filter(
+        calendarFor(employee.id).days.filter(
           (d: any) =>
             d.working &&
             d.date >= employee.dateOfJoining.toISOString().slice(0, 10) &&
@@ -371,7 +406,10 @@ export class ReportsService {
     );
     const submitted = workDays.filter(
       (w) =>
-        workingDateKeys.has(w.date.toISOString().slice(0, 10)) &&
+        (mondayToSaturdayIds.has(w.employeeId)
+          ? mondayToSaturdayDateKeys
+          : workingDateKeys
+        ).has(w.date.toISOString().slice(0, 10)) &&
         !leaveDates.has(
           `${w.employeeId}:${w.date.toISOString().slice(0, 10)}`,
         ) &&
