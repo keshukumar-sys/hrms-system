@@ -79,9 +79,29 @@ export class WorkdayService {
     return workDay;
   }
 
+  /**
+   * Today's row may have been saved as a weekly off before the working-day rule
+   * changed. Pages that only read would keep showing WEEKEND, so correct it
+   * first. Past rows are left alone: a later policy change must not rewrite them.
+   */
+  private async refreshTodayIfWeeklyOff(employeeId: string, timezone: string) {
+    const now = new Date();
+    const stale = await this.prisma.workDay.findFirst({
+      where: {
+        employeeId,
+        date: this.startOfDay(now, timezone),
+        attendanceStatus: AttendanceStatus.WEEKEND,
+        checkInAt: null,
+      },
+      select: { id: true },
+    });
+    if (stale) await this.getOrCreate(employeeId, now);
+  }
+
   async findForEmployeeDate(employeeId: string, date: Date) {
     const org = await this.calendarService.getOrganization();
     this.timezoneCache = org.timezone;
+    await this.refreshTodayIfWeeklyOff(employeeId, org.timezone);
     return this.prisma.workDay.findUnique({
       where: {
         employeeId_date: {
@@ -124,6 +144,7 @@ export class WorkdayService {
     }
     const org = await this.calendarService.getOrganization();
     this.timezoneCache = org.timezone;
+    await this.refreshTodayIfWeeklyOff(employeeId, org.timezone);
     const rows = await this.prisma.workDay.findMany({
       where: {
         employeeId,
