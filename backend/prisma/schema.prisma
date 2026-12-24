@@ -234,6 +234,7 @@ model User {
   email              String    @unique
   passwordHash       String
   isActive           Boolean   @default(true)
+  isBlocked          Boolean   @default(false)
   mustChangePassword Boolean   @default(false)
   lastLoginAt        DateTime?
   failedLoginCount   Int       @default(0)

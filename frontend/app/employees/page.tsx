@@ -3,7 +3,7 @@
 import { Suspense, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Plus, Search, Users, UserX, UserCheck, Trash2 } from 'lucide-react';
+import { Plus, Search, Users, UserX, UserCheck, Trash2, Lock, Unlock } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -42,6 +42,9 @@ import {
   useDeactivateEmployee,
   useDeleteEmployee,
   useReactivateEmployee,
+  useBlockedAccounts,
+  useBlockAccount,
+  useUnblockAccount,
 } from '@/features/employees/use-employees';
 import { initials } from '@/lib/utils';
 import { useAuthStore } from '@/lib/auth-store';
@@ -132,6 +135,15 @@ function EmployeesContent() {
   const canManage = useAuthStore((s) =>
     s.hasRole('HR_ADMIN', 'SUPER_ADMIN')
   );
+  const [showBlockedAccounts, setShowBlockedAccounts] = useState(false);
+
+const {
+  data: blockedAccounts,
+  isLoading: blockedAccountsLoading,
+} = useBlockedAccounts(canManage && showBlockedAccounts);
+
+const blockAccount = useBlockAccount();
+const unblockAccount = useUnblockAccount();
 
   const selectedDepartment = useMemo(
     () =>
@@ -231,10 +243,66 @@ function EmployeesContent() {
                 Add employee
               </Button>
             )}
+            {canManage && (
+              <Button
+                variant="outline"
+                onClick={() => setShowBlockedAccounts((v) => !v)}
+              >
+                <Lock className="h-4 w-4 mr-2"/>
+                {showBlockedAccounts ? 'Hide Blocked Accounts' : 'Blocked Accounts'}
+              </Button>
+            )}
           </div>
         </CardHeader>
 
         <CardContent>
+          {canManage && showBlockedAccounts && (
+            <div className="mb-6 rounded-lg border p-4">
+              <h3 className="mb-3 font-semibold">Blocked Accounts</h3>
+
+              {blockedAccountsLoading ? (
+                <p className="text-sm text-muted-foreground">
+                  Loading blocked accounts...
+                </p>
+              ) : !blockedAccounts?.length ? (
+                <p className="text-sm text-muted-foreground">
+                  No blocked accounts found.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {blockedAccounts.map((account: any) => (
+                    <div
+                      key={account.id}
+                      className="flex flex-col justify-between gap-3 rounded-md border p-3 sm:flex-row sm:items-center"
+                    >
+                      <div>
+                        <p className="font-medium">{account.email}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Failed attempts: {account.failedLoginCount}
+                          {account.isBlocked
+                            ? ' · Manually blocked'
+                            : ' · Temporarily locked'}
+                        </p>
+                      </div>
+
+                      {account.isBlocked && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={unblockAccount.isPending}
+                          onClick={() => unblockAccount.mutate(account.id)}
+                        >
+                          <Unlock className="mr-2 h-4 w-4" />
+                          Unblock
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {isLoading ? (
             <div className="h-40 animate-pulse rounded-md bg-muted" />
           ) : !data?.data?.length ? (
@@ -358,6 +426,18 @@ function EmployeesContent() {
                                 }}
                               >
                                 <UserX className="h-4 w-4" />
+                              </Button>
+                            )}
+
+                            {emp.user?.id && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                title="Block account"
+                                disabled={blockAccount.isPending}
+                                onClick={() => blockAccount.mutate(emp.user.id)}
+                              >
+                                <Lock className="h-4 w-4" />
                               </Button>
                             )}
 

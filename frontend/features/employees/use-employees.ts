@@ -93,3 +93,51 @@ export function useEmployeeDeletionInfo(id: string, enabled = true) {
 export function useDepartments() {
   return useQuery({ queryKey: ['departments'], queryFn: () => api.get<any[]>('/departments') });
 }
+
+export function useBlockedAccounts(enabled = true) {
+  return useQuery({
+    queryKey: ['blocked-accounts'],
+    queryFn: () => api.get<any[]>('/auth/blocked-accounts'),
+    enabled,
+  });
+}
+
+export function useBlockAccount() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  return useMutation({
+    mutationFn: (userId: string) =>
+      api.patch(`/auth/users/${userId}/block`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['blocked-accounts'] });
+      toast({ title: 'Account blocked', variant: 'success' });
+    },
+    onError: (err: any) =>
+      toast({
+        title: 'Could not block account',
+        description: err.message,
+        variant: 'destructive',
+      }),
+  });
+}
+
+export function useUnblockAccount() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  return useMutation({
+    mutationFn: (userId: string) =>
+      api.patch(`/auth/users/${userId}/unblock`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['blocked-accounts'] });
+      toast({ title: 'Account unblocked', variant: 'success' });
+    },
+    onError: (err: any) =>
+      toast({
+        title: 'Could not unblock account',
+        description: err.message,
+        variant: 'destructive',
+      }),
+  });
+}

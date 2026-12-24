@@ -320,7 +320,7 @@ export class EmployeesService {
           designation: true,
           manager: { select: { id: true, firstName: true, lastName: true } },
           user: {
-            select: { email: true, isActive: true, mustChangePassword: true },
+            select: { id: true, email: true, isActive: true, mustChangePassword: true },
           },
         },
       }),
@@ -358,6 +358,7 @@ export class EmployeesService {
         },
         user: {
           select: {
+            id: true,
             email: true,
             isActive: true,
             mustChangePassword: true,

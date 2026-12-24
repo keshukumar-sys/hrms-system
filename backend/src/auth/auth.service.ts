@@ -73,7 +73,7 @@ export class AuthService {
       include: { roles: { include: { role: true } }, employee: true },
     });
 
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || user.isBlocked) {
       throw new UnauthorizedException("Invalid credentials");
     }
 
@@ -157,7 +157,7 @@ export class AuthService {
       throw new UnauthorizedException("Refresh token has already been used");
 
     const user = await this.loadUserWithRoles(payload.sub);
-    if (!user || !user.isActive) throw new UnauthorizedException();
+    if (!user || !user.isActive || user.isBlocked) throw new UnauthorizedException();
 
     const roles = user.roles.map((r) => r.role.name);
     return this.issueTokens(user.id, user.email, user.employee?.id, roles);
@@ -368,5 +368,76 @@ export class AuthService {
   static async hashPassword(password: string) {
     const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS ?? 12);
     return bcrypt.hash(password, saltRounds);
+  }
+    async getBlockedAccounts() {
+    const now = new Date();
+
+    return this.prisma.user.findMany({
+      where: {
+        OR: [
+          { isBlocked: true },
+          { lockedUntil: { gt: now } },
+        ],
+      },
+      select: {
+        id: true,
+        email: true,
+        isActive: true,
+        isBlocked: true,
+        failedLoginCount: true,
+        lockedUntil: true,
+      },
+      orderBy: { email: "asc" },
+    });
+  }
+
+  async blockAccount(userId: string, currentUserId: string) {
+    if (userId === currentUserId) {
+      throw new BadRequestException("You cannot block your own account");
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new BadRequestException("User not found");
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { isBlocked: true },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    return { success: true };
+  }
+
+  async unblockAccount(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new BadRequestException("User not found");
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        isBlocked: false,
+        failedLoginCount: 0,
+        lockedUntil: null,
+      },
+    });
+
+    return { success: true };
   }
 }

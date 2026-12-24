@@ -1,6 +1,8 @@
-import { Body, Controller, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from "@nestjs/common";
 import { Request } from "express";
 import { AuthService } from "./auth.service";
+import { RoleName } from "@prisma/client";
+import { Roles } from "../common/decorators/roles.decorator";
 import { Public } from "../common/decorators/public.decorator";
 import {
   CurrentUser,
@@ -79,5 +81,25 @@ export class AuthController {
       dto.currentPassword,
       dto.newPassword,
     );
+  }
+  @Roles(RoleName.HR_ADMIN, RoleName.SUPER_ADMIN)
+  @Get("blocked-accounts")
+  getBlockedAccounts() {
+    return this.authService.getBlockedAccounts();
+  }
+
+  @Roles(RoleName.HR_ADMIN, RoleName.SUPER_ADMIN)
+  @Patch("users/:id/block")
+  blockAccount(
+    @Param("id") userId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.authService.blockAccount(userId, user.userId);
+  }
+
+  @Roles(RoleName.HR_ADMIN, RoleName.SUPER_ADMIN)
+  @Patch("users/:id/unblock")
+  unblockAccount(@Param("id") userId: string) {
+    return this.authService.unblockAccount(userId);
   }
 }
