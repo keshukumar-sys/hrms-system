@@ -1,0 +1,30 @@
+# AWS Amplify Hosting build spec: Next.js frontend only (the backend is not built here).
+#
+# Requires this environment variable in Amplify Console -> Hosting -> Environment variables:
+#   AMPLIFY_MONOREPO_APP_ROOT = frontend      (must match appRoot below)
+#
+# Optional: NEXT_PUBLIC_API_BASE_URL overrides the default API URL at build time.
+version: 1
+applications:
+  - appRoot: frontend
+    frontend:
+      # Install and build from the repo root, where package-lock.json lives.
+      buildPath: /
+      phases:
+        preBuild:
+          commands:
+            - nvm install 22
+            - node --version && npm --version
+            - npm ci --cache .npm --prefer-offline
+        build:
+          commands:
+            - npm run build --workspace=frontend
+      artifacts:
+        # Relative to buildPath (the repo root).
+        baseDirectory: frontend/.next
+        files:
+          - '**/*'
+      cache:
+        paths:
+          - .npm/**/*
+          - frontend/.next/cache/**/*
